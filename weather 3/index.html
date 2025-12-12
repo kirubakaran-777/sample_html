@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<!--
+  WeatherPro - Cinematic Weather Experience (Single-file)
+  - Full page cinematic video backgrounds that change by weather
+  - Rain particle system, lightning flashes, animated clouds (CSS)
+  - Search, geolocation, OpenWeather integration, AQI, local search history
+  - Analytics panel with Chart.js (temperature trend) and simple stats
+
+  IMPORTANT:
+  - Replace YOUR_OPENWEATHER_API_KEY with your OpenWeather API key.
+  - To run: save as WeatherPro_Cinematic.html and open in a modern browser.
+  - This file is written for learning & portfolio: every major section includes
+    comments explaining the tags and purpose (as you requested).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WeatherPro — Cinematic Experience</title>
+  <meta name="description" content="Cinematic weather experience with video backgrounds, rain, lightning and analytics">
+
+  <!-- External CDN for icons & charts -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* ======================
+       Global styles & layout
+       ====================== */
+    :root{
+      --glass-bg: rgba(255,255,255,0.06);
+      --accent: rgba(255,255,255,0.9);
+      --muted: rgba(255,255,255,0.7);
+      --glass-border: rgba(255,255,255,0.12);
+      --card-width: 980px;
+      --transition: 400ms cubic-bezier(.2,.9,.2,1);
+    }
+    html,body{height:100%;}
+    body{
+      font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+      color:var(--accent);
+      margin:0;overflow:hidden;background:#000;
+      -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+    }
+
+    /* ======================
+       Cinematic background
+       ====================== */
+    /* <video> element covers full screen — used for weather-specific cinematics */
+    #bgVideo{
+      position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;filter:brightness(.55) contrast(1.05);
+      transition: filter var(--transition);
+    }
+
+    /* A subtle overlay used to tint the video (helps readability) */
+    .tint{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg, rgba(0,0,0,0.18), rgba(0,0,0,0.45));}
+
+    /* Rain canvas sits above the video but below UI */
+    #rainCanvas{position:fixed;inset:0;z-index:2;pointer-events:none}
+
+    /* Lightning flash overlay */
+    .flash{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;background:rgba(255,255,255,0.0);transition:opacity 120ms}
+
+    /* ======================
+       Top navigation & header
+       ====================== */
+    header{
+      position:relative;z-index:4;padding:18px 28px;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;
+      justify-content:space-between;backdrop-filter:blur(6px);
+    }
+    .brand{display:flex;align-items:center;gap:12px}
+    .brand .logo{width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#1e90ff33,#00d4ff22);display:grid;place-items:center;font-weight:700}
+    .brand h1{font-size:18px;margin:0}
+
+    /* Search bar / controls area */
+    .controls{display:flex;gap:12px;align-items:center}
+    .search-box{display:flex;gap:8px;align-items:center;background:var(--glass-bg);border:1px solid var(--glass-border);padding:8px;border-radius:12px}
+    .search-box input{background:transparent;border:none;color:var(--accent);outline:none;padding:6px 8px;width:220px}
+    .search-box button{background:#1386ff;padding:8px 12px;border-radius:8px;border:none;color:white;cursor:pointer}
+    .icon-btn{background:transparent;border:1px solid var(--glass-border);padding:8px;border-radius:10px;color:var(--muted);cursor:pointer}
+
+    /* Main card holds the weather panel and analytics side-by-side */
+    main{position:relative;z-index:4;height:calc(100% - 86px);display:flex;align-items:center;justify-content:center}
+
+    .card{
+      width:var(--card-width);max-width:95%;display:grid;grid-template-columns:540px 1fr;gap:22px;padding:26px;border-radius:18px;background:linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));border:1px solid var(--glass-border);backdrop-filter:blur(14px);
+      box-shadow:0 10px 40px rgba(0,0,0,0.6);
+    }
+
+    /* Left pane: cinematic weather panel */
+    .panel-left{padding:16px;display:flex;flex-direction:column;gap:12px}
+    .city{display:flex;align-items:center;justify-content:space-between}
+    .city h2{margin:0;font-size:28px}
+    .city small{color:var(--muted)}
+
+    .current{display:flex;gap:18px;align-items:center}
+    .temp{font-size:64px;font-weight:700;line-height:1}
+    .cond{font-size:18px;color:var(--muted)}
+
+    .meta{display:flex;gap:14px;margin-top:8px;color:var(--muted);font-size:14px}
+
+    /* Right pane: analytics */
+    .panel-right{padding:12px;display:flex;flex-direction:column;gap:12px}
+    .analytics{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:12px;border-radius:12px;border:1px solid var(--glass-border)}
+    .history{max-height:120px;overflow:auto;padding:6px}
+
+    /* Chart area */
+    .chart-wrap{height:220px}
+
+    /* Small responsive tweaks */
+    @media (max-width:900px){
+      .card{grid-template-columns:1fr;gap:14px}
+      .temp{font-size:48px}
+      .search-box input{width:140px}
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Background video element: changed by JS depending on weather -->
+  <!-- Tag: <video> used to present cinematic background footage -->
+  <video id="bgVideo" autoplay muted loop playsinline>
+    <!-- default source (fallback) -->
+    <source src="https://cdn.coverr.co/videos/coverr-clear-blue-sky-1570?token=eyJhbGciOiJIUzI1NiJ9" type="video/mp4">
+  </video>
+
+  <!-- tint overlay to improve text contrast -->
+  <div class="tint"></div>
+
+  <!-- Canvas used to render rain drops programmatically -->
+  <canvas id="rainCanvas"></canvas>
+
+  <!-- Lightning flash overlay -->
+  <div class="flash" id="flash"></div>
+
+  <!-- Header / Navigation -->
+  <header>
+    <div class="brand">
+      <div class="logo">WP</div>
+      <div>
+        <h1>Weather<span style="opacity:.85">Pro</span></h1>
+        <small style="color:var(--muted)">Cinematic Weather Experience</small>
+      </div>
+    </div>
+
+    <div class="controls">
+      <!-- Search: input triggers fetch on Enter or clicking Search -->
+      <div class="search-box" role="search">
+        <input id="cityInput" placeholder="Search city, e.g. London" aria-label="Search city" />
+        <button id="searchBtn">Search</button>
+      </div>
+
+      <!-- Geolocation quick button -->
+      <button id="locBtn" class="icon-btn" title="Use my location">Use my location</button>
+    </div>
+  </header>
+
+  <!-- Main content: split into cinematic weather panel + analytics -->
+  <main>
+    <section class="card" role="region" aria-label="Weather dashboard">
+
+      <!-- LEFT: Cinematic weather summary and details -->
+      <div class="panel-left">
+        <!-- City name and timestamp (h2) -->
+        <div class="city">
+          <div>
+            <h2 id="cityName">—</h2>
+            <small id="updateTime">Last updated: —</small>
+          </div>
+          <div class="cond" id="condText">—</div>
+        </div>
+
+        <!-- Large current temperature + small details -->
+        <div class="current">
+          <div>
+            <div class="temp" id="tempVal">--°</div>
+            <div class="meta" id="metaRow">
+              <div id="feels">Feels: —</div>
+              <div id="hum">Humidity: —</div>
+              <div id="wind">Wind: —</div>
+            </div>
+          </div>
+
+          <!-- Weather icon (OpenWeather icons) -->
+          <div style="min-width:120px;text-align:center">
+            <img id="wIcon" alt="weather icon" width="100" height="100" style="filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />
+            <div style="color:var(--muted);font-size:13px;margin-top:6px" id="sun">—</div>
+          </div>
+        </div>
+
+        <!-- Small forecast / quick stats -->
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <div class="analytics" style="flex:1">
+            <strong>Pressure</strong><div id="pressure">— hPa</div>
+          </div>
+          <div class="analytics" style="flex:1">
+            <strong>Visibility</strong><div id="visibility">— m</div>
+          </div>
+          <div class="analytics" style="flex:1">
+            <strong>AQI</strong><div id="aqi">—</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT: Analytics, charts, history -->
+      <div class="panel-right">
+
+        <div class="analytics">
+          <strong>Temperature Trend (past 12 hours)</strong>
+          <div class="chart-wrap"><canvas id="tempChart"></canvas></div>
+        </div>
+
+        <div class="analytics">
+          <strong>Search History</strong>
+          <div class="history" id="historyList">No history yet.</div>
+        </div>
+
+        <div class="analytics" style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+          <div>
+            <strong>Smart Suggestions</strong>
+            <div style="color:var(--muted);font-size:13px" id="suggest">Try: Paris, New York, Mumbai</div>
+          </div>
+          <div style="text-align:right;color:var(--muted);font-size:13px">Built for portfolio</div>
+        </div>
+
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Footer (kept minimal) -->
+  <footer style="position:fixed;bottom:12px;left:12px;z-index:4;color:var(--muted);font-size:12px">Tip: Press Enter in search box</footer>
+
+  <script>
+    /* ======================
+       Constants & helpers
+       ====================== */
+    const OPENWEATHER_KEY = 'YOUR_OPENWEATHER_API_KEY'; // <-- REPLACE THIS
+    const bgVideo = document.getElementById('bgVideo');
+    const rainCanvas = document.getElementById('rainCanvas');
+    const flash = document.getElementById('flash');
+
+    // DOM refs
+    const cityName = document.getElementById('cityName');
+    const updateTime = document.getElementById('updateTime');
+    const condText = document.getElementById('condText');
+    const tempVal = document.getElementById('tempVal');
+    const wIcon = document.getElementById('wIcon');
+    const feels = document.getElementById('feels');
+    const hum = document.getElementById('hum');
+    const wind = document.getElementById('wind');
+    const pressure = document.getElementById('pressure');
+    const visibility = document.getElementById('visibility');
+    const aqiEl = document.getElementById('aqi');
+    const sun = document.getElementById('sun');
+
+    const historyList = document.getElementById('historyList');
+
+    // Chart.js setup
+    const ctx = document.getElementById('tempChart').getContext('2d');
+    let tempChart = new Chart(ctx, {
+      type:'line',data:{labels:[],datasets:[{label:'Temp (°C)',data:[],tension:0.35,fill:true}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{display:true},y:{display:true}}}
+    });
+
+    /* ======================
+       Background video mapping (cinematic clips)
+       NOTE: these are public CDN sample clips; for production replace with licensed footage.
+       ====================== */
+    const VIDEO_MAP = {
+      'Clear': 'https://cdn.coverr.co/videos/coverr-clear-blue-sky-1570?token=eyJhbGciOiJIUzI1NiJ9',
+      'Clouds': 'https://cdn.coverr.co/videos/coverr-clouds-sky-1630?token=eyJhbGciOiJIUzI1NiJ9',
+      'Rain': 'https://cdn.coverr.co/videos/coverr-rain-1952?token=eyJhbGciOiJIUzI1NiJ9',
+      'Drizzle': 'https://cdn.coverr.co/videos/coverr-drizzle-1770?token=eyJhbGciOiJIUzI1NiJ9',
+      'Thunderstorm': 'https://cdn.coverr.co/videos/coverr-storm-1842?token=eyJhbGciOiJIUzI1NiJ9',
+      'Snow': 'https://cdn.coverr.co/videos/coverr-snow-1835?token=eyJhbGciOiJIUzI1NiJ9',
+      'Default': 'https://cdn.coverr.co/videos/coverr-landscape-1443?token=eyJhbGciOiJIUzI1NiJ9'
+    };
+
+    /* ======================
+       Rain particle system (simple) — draws raindrops on canvas
+       ====================== */
+    const RC = rainCanvas.getContext('2d');
+    let drops = [];
+    function resizeCanvas(){
+      rainCanvas.width = innerWidth; rainCanvas.height = innerHeight;
+    }
+    window.addEventListener('resize',resizeCanvas); resizeCanvas();
+
+    function initDrops(count){
+      drops = [];
+      for(let i=0;i<count;i++){
+        drops.push({x:Math.random()*rainCanvas.width,y:Math.random()*rainCanvas.height, len:Math.random()*18+8, vel:Math.random()*4+4});
+      }
+    }
+    function drawRain(){
+      RC.clearRect(0,0,rainCanvas.width,rainCanvas.height);
+      RC.strokeStyle = 'rgba(255,255,255,0.12)'; RC.lineWidth=1.2; RC.lineCap='round';
+      for(const d of drops){
+        RC.beginPath(); RC.moveTo(d.x,d.y); RC.lineTo(d.x+2, d.y + d.len); RC.stroke();
+        d.x += 1.2; d.y += d.vel;
+        if(d.y > rainCanvas.height){ d.y = -20; d.x = Math.random()*rainCanvas.width; }
+      }
+      requestAnimationFrame(drawRain);
+    }
+
+    /* ======================
+       Lightning flash simulation (quick flashes)
+       ====================== */
+    function flashLightning(){
+      flash.style.background = 'rgba(255,255,255,0.95)'; flash.style.opacity = 1;
+      setTimeout(()=>{ flash.style.opacity = 0; }, 100);
+    }
+
+    /* ======================
+       Utility: set cinematic video source
+       ====================== */
+    function setCinematicFor(cond){
+      const src = VIDEO_MAP[cond] || VIDEO_MAP.Default;
+      // swap source by setting src attribute (some CDNs have query tokens)
+      if(bgVideo.src !== src){
+        bgVideo.src = src; bgVideo.load(); bgVideo.play().catch(()=>{});
+      }
+    }
+
+    /* ======================
+       Convert Unix timestamp to local time string
+       ====================== */
+    function timeStr(utcSec){
+      const d = new Date(utcSec*1000);
+      return d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    }
+
+    /* ======================
+       Fetch weather + AQI + 12-hour mock trend (uses OpenWeather) 
+       - Demonstrates multiple API calls and updating UI/analytics
+       ====================== */
+    async function fetchWeatherByCoords(lat, lon){
+      try{
+        const wR = await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&units=metric&appid=${OPENWEATHER_KEY}`);
+        const w = await wR.json();
+        const aqiR = await fetch(`https://api.openweathermap.org/data/2.5/air_pollution?lat=${lat}&lon=${lon}&appid=${OPENWEATHER_KEY}`);
+        const aqi = await aqiR.json();
+
+        // Update UI
+        cityName.textContent = `${w.name || 'Unknown'}${w.sys && w.sys.country ? ', ' + w.sys.country : ''}`;
+        updateTime.textContent = `Last updated: ${new Date().toLocaleString()}`;
+        condText.textContent = w.weather[0].main + ' — ' + w.weather[0].description;
+        tempVal.textContent = Math.round(w.main.temp) + '°C';
+        wIcon.src = `https://openweathermap.org/img/wn/${w.weather[0].icon}@2x.png`;
+        feels.textContent = `Feels: ${Math.round(w.main.feels_like)}°C`;
+        hum.textContent = `Humidity: ${w.main.humidity}%`;
+        wind.textContent = `Wind: ${w.wind.speed} m/s`;
+        pressure.textContent = `${w.main.pressure} hPa`;
+        visibility.textContent = `${w.visibility} m`;
+        aqiEl.textContent = aqi && aqi.list && aqi.list[0] ? aqi.list[0].main.aqi : '—';
+        sun.textContent = `Sunrise: ${timeStr(w.sys.sunrise)} • Sunset: ${timeStr(w.sys.sunset)}`;
+
+        // Cinematic background + rain/flash logic
+        const mainCond = w.weather[0].main;
+        setCinematicFor(mainCond);
+
+        if(mainCond === 'Rain' || mainCond === 'Drizzle' || mainCond === 'Thunderstorm'){
+          // heavy rain effect
+          initDrops(260); drawRain();
+          if(mainCond === 'Thunderstorm') setTimeout(()=>flashLightning(), 1200);
+        } else {
+          initDrops(0);
+        }
+
+        // Simple mock: build 12-hour trend from current temp +/- randomness
+        const labels = []; const data=[];
+        const base = w.main.temp;
+        for(let i=11;i>=0;i--){ labels.push(`${i}h`); data.push(Math.round(base + (Math.random()*4-2))); }
+        updateChart(labels.reverse(), data.reverse());
+
+        // persist search history
+        saveHistory(w.name || 'Unknown');
+      }catch(err){
+        console.error('weather fetch error',err);alert('Could not fetch weather. Check API key & network.');
+      }
+    }
+
+    async function fetchWeatherByCity(city){
+      try{
+        const r = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&units=metric&appid=${OPENWEATHER_KEY}`);
+        const w = await r.json();
+        if(w.cod && w.cod !== 200){ alert('City not found: ' + (w.message||w.cod)); return; }
+        fetchWeatherByCoords(w.coord.lat, w.coord.lon);
+      }catch(e){console.error(e);alert('Error fetching');}
+    }
+
+    /* ======================
+       Chart update
+       ====================== */
+    function updateChart(labels,data){
+      tempChart.data.labels = labels; tempChart.data.datasets[0].data = data; tempChart.update();
+    }
+
+    /* ======================
+       Local search history management
+       ====================== */
+    function saveHistory(city){
+      let arr = JSON.parse(localStorage.getItem('wp_history')||'[]');
+      arr = [city].concat(arr.filter(c=>c!==city)).slice(0,8);
+      localStorage.setItem('wp_history', JSON.stringify(arr)); renderHistory();
+    }
+    function renderHistory(){
+      const arr = JSON.parse(localStorage.getItem('wp_history')||'[]');
+      if(arr.length===0){ historyList.innerHTML = 'No history yet.'; return; }
+      historyList.innerHTML = '';
+      arr.forEach(c=>{
+        const el = document.createElement('div'); el.style.padding='6px 8px'; el.style.borderBottom='1px solid rgba(255,255,255,0.03)'; el.style.cursor='pointer'; el.textContent = c;
+        el.onclick = ()=> fetchWeatherByCity(c);
+        historyList.appendChild(el);
+      });
+    }
+
+    /* ======================
+       Event bindings
+       ====================== */
+    document.getElementById('searchBtn').addEventListener('click', ()=>{
+      const q = document.getElementById('cityInput').value.trim(); if(!q) return; fetchWeatherByCity(q);
+    });
+    document.getElementById('cityInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ document.getElementById('searchBtn').click(); }});
+    document.getElementById('locBtn').addEventListener('click', ()=>{
+      if(navigator.geolocation){ navigator.geolocation.getCurrentPosition(p=>{ fetchWeatherByCoords(p.coords.latitude,p.coords.longitude); },()=>{alert('Location denied');}); } else alert('Geolocation not supported');
+    });
+
+    /* ======================
+       Initialization: restore history, set ambient defaults
+       ====================== */
+    renderHistory();
+    // default suggestions (helps testers)
+    document.getElementById('suggest').textContent = 'Try: London, Mumbai, Tokyo, New York';
+
+    // start with a gentle ambient video
+    setCinematicFor('Default');
+
+    // small safety: if user didn't replace API key, show a hint
+    if(OPENWEATHER_KEY === 'YOUR_OPENWEATHER_API_KEY'){
+      console.warn('Replace OPENWEATHER_KEY with your OpenWeather API key. Some features require it.');
+    }
+
+  </script>
+</body>
+</html>
+echo "# sample_html" >> README.md
+git init
+git add README.md
+git commit -m "first commit"
+git branch -M main
+git remote add origin https://github.com/kirubakaran-777/sample_html.git
+git push -u origin main

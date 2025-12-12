@@ -1,0 +1,46 @@
+/* Full screen background */
+body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+    background-size: cover;
+    background-position: center;
+    transition: background 0.5s ease-in-out;
+}
+
+/* Main wrapper */
+.weather-container {
+    width: 90%;
+    max-width: 450px;
+    margin: 100px auto;
+    text-align: center;
+    background: rgba(0,0,0,0.4);
+    padding: 20px;
+    border-radius: 10px;
+    color: #fff;
+}
+
+/* Search input styling */
+.search-box input {
+    width: 70%;
+    padding: 10px;
+    border-radius: 5px;
+    border: none;
+}
+
+/* Search button styling */
+.search-box button {
+    padding: 10px 15px;
+    margin-left: 5px;
+    border: none;
+    background: #0099ff;
+    color: rgb(72, 216, 204);
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+/* Weather result text */
+#weatherResult {
+    margin-top: 20px;
+    font-size: 18px;
+}
